@@ -200,3 +200,24 @@ def test_threshold_zero_value_with_zeros():
         assert_(not np.isnan(out_soft).any())
         assert_(not np.isnan(out_garrote).any())
         assert_(not np.isnan(out_firm).any())
+
+
+def test_garrote_avoids_squaring_overflow():
+    # Integer magnitudes can overflow before division (e.g. 16**2 == 0
+    # in uint8), even though the expected result is representable.
+    for dtype in (np.uint8, np.int8, np.uint16, np.int16, np.int32, np.int64):
+        top = np.iinfo(dtype).max
+        data = np.array([0, 1, 3, 16, 64, top], dtype=dtype)
+        if dtype in (np.int8, np.int16, np.int32, np.int64):
+            data = np.concatenate((data, -data))
+        expected = np.array([float(x) - 4.0 / float(x) if abs(int(x)) > 2
+                             else 0.0 for x in data])
+        assert_allclose(pywt.threshold(data, 2, 'garrote'), expected, rtol=1e-12)
+
+    # Scaling signal and threshold together should only scale the output,
+    # even when their individual squares cannot be represented.
+    data = np.array([0.0, 1.0, -2.0, 4.0])
+    expected = np.array([0.0, 0.0, -1.5, 3.75])
+    for scale in (1e-200, 1e200):
+        assert_allclose(pywt.threshold(data * scale, scale, 'garrote') / scale,
+                        expected, rtol=1e-12)
